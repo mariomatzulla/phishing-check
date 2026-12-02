@@ -1,0 +1,8 @@
+# Echte Mails enthalten Adressen von dir und deinen Kunden – nicht ins Repository
+/Test-Emails/
+/dist/
+/node_modules/
+/.tmp/
+*.xpi
+*.zip
+.DS_Store

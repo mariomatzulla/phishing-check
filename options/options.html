@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <h1>Phishing-Check</h1>
+  <label>
+    Ab wie vielen Punkten gilt eine Mail als Phishing?
+    <input type="number" id="threshold" min="1" max="20">
+  </label>
+  <p class="help">Jedes verdächtige Merkmal gibt Punkte (z. B. gefälschter Absender 4, Druck im Text 1–3). Ab der halben Punktzahl erscheint ein gelber Hinweis.</p>
+  <label class="check">
+    <input type="checkbox" id="markJunk">
+    Verdächtige neue Mails zusätzlich als Junk markieren
+  </label>
+  <label>
+    Vertrauenswürdige Absenderdomains (eine pro Zeile)
+    <textarea id="trustedDomains" rows="6" placeholder="matzulla.de"></textarea>
+  </label>
+  <p class="help">Mails von diesen Domains und ihren Subdomains werden nicht geprüft.</p>
+  <button id="save">Speichern</button>
+  <span id="status"></span>
+  <script src="options.js"></script>
+</body>
+</html>

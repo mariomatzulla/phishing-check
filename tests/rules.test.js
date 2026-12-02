@@ -1,0 +1,185 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const rules = require('../rules.js');
+
+const ids = (result) => result.findings.map((finding) => finding.id);
+
+const legitimate = {
+  from: 'PayPal <service@paypal.de>',
+  subject: 'Ihre Zahlung an Shop GmbH',
+  headers: { 'authentication-results': ['mx.example.com; spf=pass smtp.mailfrom=paypal.de; dkim=pass header.d=paypal.de; dmarc=pass'] },
+  html: '<p>Hallo,</p><a href="https://www.paypal.com/myaccount">www.paypal.com</a>',
+  attachments: [],
+};
+
+test('legitimate mail stays unflagged', () => {
+  const result = rules.analyze(legitimate);
+  assert.equal(result.score, 0);
+  assert.equal(result.level, 'ok');
+});
+
+test('typical phishing mail is detected', () => {
+  const result = rules.analyze({
+    from: '"PayPal Service" <noreply@konto-hilfe24.net>',
+    replyTo: 'support@gmail.com',
+    subject: 'Ihr Konto wurde gesperrt',
+    headers: { 'authentication-results': ['mx.example.com; spf=softfail; dkim=none; dmarc=fail'] },
+    html: 'Bitte bestätigen Sie Ihre Identität innerhalb von 24 Stunden: <a href="http://185.12.4.9/login">https://www.paypal.de/login</a>',
+    attachments: [],
+  });
+  assert.deepEqual(ids(result).sort(), ['brand-name', 'dmarc', 'link-ip', 'link-mismatch', 'pressure', 'reply-to', 'spf'].sort());
+  assert.equal(result.level, 'phishing');
+});
+
+test('only the first Authentication-Results header is used', () => {
+  const auth = rules.authenticationResults({ 'authentication-results': ['mx; dmarc=pass', 'fake; dmarc=fail'] });
+  assert.equal(auth.dmarc, 'pass');
+});
+
+test('address in the display name that differs from the sender', () => {
+  const result = rules.analyze({ from: '"service@sparkasse.de" <x@mailer.ru>' });
+  assert.ok(ids(result).includes('display-name-address'));
+});
+
+test('brand name inside a foreign domain', () => {
+  assert.ok(ids(rules.analyze({ from: 'Kundenservice <info@dhl-paketverfolgung.info>' })).includes('brand-domain'));
+  assert.deepEqual(ids(rules.analyze({ from: 'Marketing <news@shop.de>' })), [], '"ing" in Marketing is no brand');
+  assert.deepEqual(ids(rules.analyze({ from: 'Amazon.de <versandbestaetigung@amazon.de>' })), []);
+});
+
+test('punycode sender and links, shorteners', () => {
+  const result = rules.analyze({
+    from: 'Bank <info@xn--sparkase-9za.de>',
+    html: '<a href="https://xn--pypal-4ve.com/">Login</a> <a href=\'https://bit.ly/abc\'>hier</a>',
+  });
+  assert.deepEqual(ids(result).sort(), ['link-punycode', 'link-shortener', 'punycode-sender']);
+});
+
+test('link text without scheme is compared with the target', () => {
+  const result = rules.analyze({ from: 'a@b.de', html: '<a href="https://evil.example/x">www.sparkasse.de</a>' });
+  assert.ok(ids(result).includes('link-mismatch'));
+  const same = rules.analyze({ from: 'a@b.de', html: '<a href="https://login.sparkasse.de/x">www.sparkasse.de</a>' });
+  assert.ok(!ids(same).includes('link-mismatch'));
+});
+
+test('dangerous, double and archive attachments', () => {
+  const result = rules.analyze({
+    from: 'a@b.de',
+    attachments: [{ name: 'Rechnung.pdf.exe' }, { name: 'Zahlung.html' }, { name: 'Belege.zip' }, { name: 'Angebot.pdf' }],
+  });
+  assert.deepEqual(ids(result), ['attachment-double', 'attachment-dangerous', 'attachment-archive']);
+});
+
+test('pressure phrases add at most three points', () => {
+  const result = rules.analyze({
+    from: 'a@b.de',
+    subject: 'Letzte Mahnung',
+    text: 'Ihr Konto wurde gesperrt. Ungewöhnliche Aktivität. Innerhalb von 24 Stunden. Daten aktualisieren.',
+  });
+  assert.equal(result.findings[0].score, 3);
+});
+
+test('trusted domains are not checked', () => {
+  const result = rules.analyze({ from: 'PayPal <x@mail.matzulla.de>' }, { trustedDomains: ['matzulla.de'] });
+  assert.equal(result.trusted, true);
+  assert.equal(result.score, 0);
+});
+
+test('warning level starts at half the threshold', () => {
+  const result = rules.analyze({ from: 'a@b.de', replyTo: 'c@d.de', html: '<a href="https://bit.ly/x">x</a>' }, { threshold: 6 });
+  assert.equal(result.score, 3);
+  assert.equal(result.level, 'warning');
+});
+
+test('helpers', () => {
+  assert.deepEqual(rules.parseAddress('Max <MAX@Example.com>'), { name: 'Max', address: 'max@example.com' });
+  assert.deepEqual(rules.parseAddress('max@example.com'), { name: '', address: 'max@example.com' });
+  assert.equal(rules.baseDomain('www.login.paypal.co.uk'), 'paypal.co.uk');
+  assert.equal(rules.hostOf('https://user@Shop.DE:443/x'), 'shop.de');
+  assert.equal(rules.hostOf('mailto:a@b.de'), '');
+});
+
+/* ------------------------------------------------ patterns of real spam mails */
+
+test('brand in the display name, sent from another domain (MediaMarkt prize draw)', () => {
+  const result = rules.analyze({
+    from: 'Ihr MediaMarkt-Vorteil <mediamarkt-abc@pls-company.example>',
+    to: 'info@example.org',
+    subject: '750 € für Technik & Haushalt?',
+    text: 'MediaMarkt Verlosung – 750 € Guthaben gewinnen info@example.org, es gibt Neuigkeiten aus unserem Gewinnspiel-Team.',
+  });
+  assert.deepEqual(ids(result), ['brand-name', 'recipient-address', 'spam-words']);
+  assert.equal(result.level, 'phishing');
+});
+
+test('parcel service in the subject, German text from a Japanese domain, link to S3', () => {
+  const result = rules.analyze({
+    from: 'INFO <info@example.jp>',
+    subject: 'Hermes: Ihr Paket konnte nicht zugestellt werden – 68241678',
+    html: '<p>Laut Sendungsstatus konnte Ihre Sendung nicht zugestellt werden, da niemand an der Lieferadresse angetroffen wurde. Bitte prüfen Sie die Möglichkeiten.</p><a href="https://abc.s3.us-east-1.amazonaws.com/x.html">Sendungsverfolgung</a>',
+  });
+  assert.deepEqual(ids(result), ['brand-subject', 'foreign-domain', 'link-hosting', 'pressure']);
+  assert.equal(result.level, 'phishing');
+});
+
+test('look-alike letters from other alphabets (Doctolib)', () => {
+  const result = rules.analyze({
+    from: 'Dосtо|іb Кundеnѕеrvісе <support@docmedicare.example>',
+    subject: 'Веѕtätіgυng аυѕѕtеһеnԁ: Іһr Еrѕtе-Ніlfе-Ѕеt lіеgt bеrеіt',
+    html: '<a href="https://docto-x.a.run.app/click/1">Jetzt bestätigen</a>',
+  });
+  assert.deepEqual(ids(result), ['brand-name', 'mixed-script', 'link-hosting']);
+  assert.equal(rules.fold('DoctoIib'), rules.fold('Doctolib'));
+});
+
+test('local part of the address as name in the subject, spam topic, share.google link', () => {
+  const result = rules.analyze({
+    from: 'Apotheke <verkauf@actions.example.com>',
+    to: 'mario <mario@example.org>',
+    subject: 'Status-Update: E-Rezept wartet, mario',
+    html: 'Medizinische Unterstützung für Ihre Manneskraft und Potenz <a href="https://share.google/abc">Jetzt bestellen</a>',
+  });
+  assert.deepEqual(ids(result), ['recipient-subject', 'link-hosting', 'spam-words']);
+  assert.equal(result.level, 'phishing');
+});
+
+test('forwarded "invoice" with HTML attachment from an unverifiable foreign domain', () => {
+  const result = rules.analyze({
+    from: 'no-reply@example.com.br',
+    subject: 'WG: Rechnung VR99+212356',
+    headers: { 'authentication-results': ['mx.example.org; dmarc=none; spf=none smtp.mailfrom=example.com.br'] },
+    text: 'Hallo Julia, anbei leite ich Dir die Rechnung weiter, die nicht zustellbar gewesen und bis heute auch noch nicht bezahlt sei.',
+    attachments: [{ name: '143068_VR99+212356.html' }],
+  });
+  assert.deepEqual(ids(result), ['no-auth', 'foreign-domain', 'attachment-dangerous']);
+  assert.equal(result.level, 'phishing');
+});
+
+test('results of later headers from the own server are merged (Plesk adds two)', () => {
+  const auth = rules.authenticationResults({
+    'authentication-results': [
+      'mx.example.org (amavis); dkim=pass header.d=example.com',
+      'mx.example.org; dmarc=fail header.from=example.com; spf=softfail',
+      'attacker.example; dmarc=pass',
+    ],
+  });
+  assert.deepEqual(auth, { spf: 'softfail', dkim: 'pass', dmarc: 'fail' });
+});
+
+/* ---------------------------------------------------- legitimate mails stay ok */
+
+test('legitimate newsletters and mails are not flagged', () => {
+  const mails = [
+    { from: 'Hermes <noreply@myhermes.de>', subject: 'Hermes: Ihr Paket kommt heute', text: 'Ihr Paket wird heute zwischen 10 und 14 Uhr zugestellt.' },
+    { from: 'Shop GmbH <news@shop.example.com>', to: 'mario@example.org', subject: 'Mario, unser Gewinnspiel startet', text: 'Hallo Mario, bei unserem Gewinnspiel verlosen wir tolle Preise. ' + 'Neue Angebote der Woche. '.repeat(20) + 'Diese Mail wurde an mario@example.org gesendet.' },
+    { from: 'Dipl.-Ing. Hans Müller <hans@mueller-planung.de>', subject: 'Angebot Marketing', text: 'Anbei das Angebot für die Planung.' },
+    { from: 'ING <info@ing.de>', subject: 'Ihr Kontoauszug ist da' },
+    { from: 'Kollege <kollege@firma.de>', subject: 'Google-Bewertungen für Microsoft Teams', text: 'Wir sollten uns die Bewertungen ansehen.' },
+  ];
+  for (const mail of mails) {
+    const result = rules.analyze(mail);
+    assert.equal(result.level, 'ok', mail.subject + ': ' + ids(result).join(', '));
+  }
+});

@@ -1,0 +1,22 @@
+#phishing-check-banner {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 4px;
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #1a1a1a;
+}
+#phishing-check-banner.phishing-check-phishing {
+  background: #fde2e1;
+  border-left: 6px solid #c0392b;
+}
+#phishing-check-banner.phishing-check-warning {
+  background: #fff3cd;
+  border-left: 6px solid #d68910;
+}
+#phishing-check-banner ul {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+#phishing-check-banner small {
+  color: #444;
+}

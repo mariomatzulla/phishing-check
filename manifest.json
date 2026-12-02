@@ -1,0 +1,30 @@
+{
+  "manifest_version": 2,
+  "name": "Phishing-Check",
+  "description": "Prüft eingehende Mails mit einfachen Regeln auf Phishing und Spam, markiert Verdachtsfälle und zeigt die Gründe als Hinweis über der Nachricht.",
+  "version": "0.2.0",
+  "author": "Mario Matzulla",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "phishing-check@matzulla.de",
+      "strict_min_version": "128.0"
+    }
+  },
+  "background": {
+    "scripts": ["rules.js", "background.js"]
+  },
+  "options_ui": {
+    "page": "options/options.html"
+  },
+  "permissions": [
+    "accountsRead",
+    "menus",
+    "messagesRead",
+    "messagesModify",
+    "messagesTags",
+    "storage"
+  ],
+  "icons": {
+    "64": "icons/icon.svg"
+  }
+}
