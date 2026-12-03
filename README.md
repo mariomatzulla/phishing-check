@@ -65,3 +65,8 @@ Mails, die **nicht** markiert werden dürfen, in `Test-Emails/ok/`.
 `npm test` prüft sie mit. Der Ordner steht in `.gitignore`, weil echte Mails
 Adressen von dir und anderen enthalten. Für das Repository werden die Muster
 anonymisiert in `tests/rules.test.js` nachgebaut.
+
+## Lizenz
+
+[Mozilla Public License 2.0](LICENSE) – wie Thunderbird selbst. Änderungen an den
+Dateien dieses Add-ons müssen bei einer Weitergabe ebenfalls offengelegt werden.

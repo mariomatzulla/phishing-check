@@ -4,6 +4,7 @@
   "private": true,
   "description": "Thunderbird-Add-on, das Phishing- und Spam-Mails mit einfachen Regeln erkennt",
   "author": "Mario Matzulla",
+  "license": "MPL-2.0",
   "scripts": {
     "test": "node --test",
     "build": "node build.js"
