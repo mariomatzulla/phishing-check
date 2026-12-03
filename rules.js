@@ -63,7 +63,16 @@
   /** Hosting and redirect services where anybody can put a page or a redirect. */
   const FREE_HOSTING = ['run.app', 'web.app', 'firebaseapp.com', 'appspot.com', 'pages.dev', 'workers.dev', 'r2.dev', 'github.io', 'netlify.app', 'vercel.app', 'glitch.me', 'blogspot.com', 'wixsite.com', 'weebly.com', 'webflow.io', 'share.google', 'sites.google.com', 'storage.googleapis.com', 'azurewebsites.net', 'blob.core.windows.net', 'ipfs.io', 'dweb.link', 'trycloudflare.com', 'onrender.com', 'herokuapp.com', 'ngrok.io', 'ngrok-free.app', 'framer.app', 'canva.site', 'notion.site', 'jimdosite.com'];
 
-  const SPAM_PHRASES = ['manneskraft', 'potenz', 'erektion', 'viagra', 'cialis', 'liebesspiel', 'lustmomente', 'abnehmen', 'abnehmspritze', 'fettverbrennung', 'gewinnspiel', 'verlosung', 'gutschein gewinnen', 'guthaben gewinnen', '100 % gratis', '100% gratis', 'kryptowährung', 'bitcoin', 'passives einkommen', 'tv-auftritt', 'höhle der löwen', 'männer-formel', 'casino', 'freispiele'];
+  const SPAM_PHRASES = ['manneskraft', 'potenz', 'erektion', 'viagra', 'cialis', 'liebesspiel', 'lustmomente', 'im schlafzimmer', 'im bett', 'leistungssteigernd', 'neutral verpackt', 'diskrete lieferung', 'ärztliche abwicklung',
+    'millionen euro', 'millionen dollar', 'millionen us-dollar', 'gemeinnütziges projekt', 'kein eigenes geld', 'erbschaft', 'nachlass', 'begünstigter', 'treuhand', 'spende von', 'wohltätig', 'abnehmen', 'abnehmspritze', 'fettverbrennung', 'gewinnspiel', 'verlosung', 'gutschein gewinnen', 'guthaben gewinnen', '100 % gratis', '100% gratis', 'kryptowährung', 'bitcoin', 'passives einkommen', 'tv-auftritt', 'höhle der löwen', 'männer-formel', 'casino', 'freispiele'];
+
+  /** Mail services where anybody can get an address. */
+  const FREEMAIL = ['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.de', 'outlook.com', 'outlook.de', 'hotmail.com', 'hotmail.de', 'live.com', 'live.de', 'msn.com', 'aol.com', 'aol.de', 'icloud.com', 'me.com', 'gmx.de', 'gmx.net', 'gmx.at', 'gmx.ch', 'web.de', 't-online.de', 'freenet.de', 'proton.me', 'protonmail.com', 'mail.ru', 'yandex.ru', 'yandex.com', 'mail.com', 'zoho.com'];
+
+  /** Local parts that are no names, they also appear as normal words in texts. */
+  const GENERIC_LOCAL_PARTS = ['info', 'kontakt', 'contact', 'mail', 'email', 'office', 'post', 'service', 'support', 'admin', 'webmaster', 'team', 'hallo', 'hello', 'sales', 'news', 'rechnung', 'buchhaltung', 'bilder', 'verkauf', 'bestellung', 'shop', 'kunden', 'privat', 'home', 'familie'];
+
+  const GREETING = '(?:hallo|hi|hey|moin|guten\\s+(?:tag|morgen|abend)|liebe[rs]?|sehr\\s+geehrte[rs]?|dear|für)';
 
   const GERMAN_WORDS = [' und ', ' der ', ' die ', ' das ', ' sie ', ' ihr ', ' ihre ', ' nicht ', ' mit ', ' für ', ' wir ', ' ist '];
 
@@ -137,6 +146,13 @@
   function belongsTo(domain, allowed) {
     const base = baseDomain(domain);
     return allowed.some((entry) => domain === entry || domain.endsWith('.' + entry) || base === entry);
+  }
+
+  /** Both hosts belong to the same company: same domain or domains of the same brand. */
+  function sameOwner(hostA, hostB) {
+    const a = baseDomain(hostA);
+    const b = baseDomain(hostB);
+    return a === b || Object.values(BRANDS).some((domains) => belongsTo(hostA, domains) && belongsTo(hostB, domains));
   }
 
   function brandPattern(brand) {
@@ -284,15 +300,20 @@
   function ruleRecipient(mail) {
     const findings = [];
     const recipients = (String(mail.to || '').match(/[^\s<>",;]+@[^\s<>",;]+/g) || []).map(lower);
-    const start = lower(visibleText(mail).slice(0, 400));
-    const used = recipients.find((address) => start.includes(address));
+    const start = visibleText(mail).slice(0, 400);
+    const escape = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // the address as salutation: "Hallo info@example.org," / "Reserviert für info@example.org"
+    const used = recipients.find((address) => new RegExp(GREETING + '\\s+' + escape(address) + '|' + escape(address) + '\\s*,', 'i').test(start));
     if (used) {
       findings.push({ id: 'recipient-address', score: 2, text: 'Die Mail spricht dich mit deiner Mailadresse (' + used + ') statt mit deinem Namen an.' });
     }
-    const localParts = recipients.map((address) => address.split('@')[0]).filter((local) => /^[a-z]{3,}$/.test(local));
+    // the local part as name, written in lower case: "E-Rezept wartet, mario" / "Guten Abend mario,"
+    const localParts = recipients.map((address) => address.split('@')[0])
+      .filter((local) => /^[a-z]{3,}$/.test(local) && !GENERIC_LOCAL_PARTS.includes(local));
     const words = String(mail.subject).split(/[^\p{L}]+/u);
-    if (localParts.some((local) => words.includes(local))) {
-      findings.push({ id: 'recipient-subject', score: 1, text: 'Der Betreff enthält den Anfang deiner Mailadresse als Namen – typisch für automatisch erzeugten Spam.' });
+    const name = localParts.find((local) => words.includes(local) || new RegExp('(^|[^\\p{L}])' + local + '\\s*,', 'u').test(start.slice(0, 200)));
+    if (name) {
+      findings.push({ id: 'recipient-name', score: 2, text: 'Die Mail nennt dich „' + name + '“ – den Anfang deiner Mailadresse, kleingeschrieben. Das ist typisch für automatisch erzeugten Spam.' });
     }
     return findings;
   }
@@ -307,11 +328,22 @@
   }
 
   function ruleReplyTo(mail) {
-    const fromBase = baseDomain(domainOf(mail.from.address));
+    const fromDomain = domainOf(mail.from.address);
     const reply = mail.replyTo.address;
-    const replyBase = baseDomain(domainOf(reply));
-    if (reply && fromBase && replyBase && replyBase !== fromBase) {
-      return [{ id: 'reply-to', score: 2, text: 'Antworten gehen nicht an den Absender, sondern an ' + reply + '.' }];
+    const replyDomain = domainOf(reply);
+    if (!reply || !fromDomain || !replyDomain || sameOwner(fromDomain, replyDomain)) {
+      return [];
+    }
+    if (belongsTo(replyDomain, FREEMAIL) && !belongsTo(fromDomain, FREEMAIL)) {
+      return [{ id: 'reply-to-freemail', score: 3, text: 'Die Mail kommt von ' + fromDomain + ', Antworten gehen aber an die private Adresse ' + reply + '.' }];
+    }
+    return [{ id: 'reply-to', score: 2, text: 'Antworten gehen nicht an den Absender, sondern an ' + reply + '.' }];
+  }
+
+  function ruleNoRecipient(mail) {
+    // only judged when the complete header is known (it always has a From line)
+    if (String(mail.to || '').trim() === '' && mail.headers.from && !mail.headers.to) {
+      return [{ id: 'no-recipient', score: 1, text: 'Die Mail hat keinen sichtbaren Empfänger – sie ging verdeckt an viele Adressen.' }];
     }
     return [];
   }
@@ -339,7 +371,7 @@
         continue;
       }
       const shownHost = hostOf(/^[a-z]+:\/\//i.test(link.text) ? link.text : (/^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(link.text) ? 'https://' + link.text : ''));
-      if (shownHost && baseDomain(shownHost) !== baseDomain(host)) {
+      if (shownHost && !sameOwner(shownHost, host)) {
         add({ id: 'link-mismatch', score: 3, text: 'Ein Link zeigt „' + link.text + '“ an, führt aber zu ' + host + '.' });
       }
       if (isIpAddress(host)) {
@@ -385,7 +417,7 @@
     return [{ id: 'pressure', score: Math.min(found.length, 3), text: 'Die Mail baut Druck auf („' + found.slice(0, 3).join('“, „') + '“).' }];
   }
 
-  const RULES = [ruleAuthentication, ruleDisplayNameAddress, ruleBrand, ruleMixedScript, ruleReplyTo, rulePunycode, ruleForeignDomain, ruleRecipient, ruleLinks, ruleAttachments, rulePressure, ruleSpamWords];
+  const RULES = [ruleAuthentication, ruleDisplayNameAddress, ruleBrand, ruleMixedScript, ruleReplyTo, ruleNoRecipient, rulePunycode, ruleForeignDomain, ruleRecipient, ruleLinks, ruleAttachments, rulePressure, ruleSpamWords];
 
   /**
    * @param {object} mail { from, replyTo, to, subject, headers, html, text, attachments }

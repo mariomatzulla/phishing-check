@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Phishing-Check",
   "description": "Prüft eingehende Mails mit einfachen Regeln auf Phishing und Spam, markiert Verdachtsfälle und zeigt die Gründe als Hinweis über der Nachricht.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "Mario Matzulla",
   "browser_specific_settings": {
     "gecko": {

@@ -29,7 +29,7 @@ test('typical phishing mail is detected', () => {
     html: 'Bitte bestätigen Sie Ihre Identität innerhalb von 24 Stunden: <a href="http://185.12.4.9/login">https://www.paypal.de/login</a>',
     attachments: [],
   });
-  assert.deepEqual(ids(result).sort(), ['brand-name', 'dmarc', 'link-ip', 'link-mismatch', 'pressure', 'reply-to', 'spf'].sort());
+  assert.deepEqual(ids(result).sort(), ['brand-name', 'dmarc', 'link-ip', 'link-mismatch', 'pressure', 'reply-to-freemail', 'spf'].sort());
   assert.equal(result.level, 'phishing');
 });
 
@@ -141,7 +141,7 @@ test('local part of the address as name in the subject, spam topic, share.google
     subject: 'Status-Update: E-Rezept wartet, mario',
     html: 'Medizinische Unterstützung für Ihre Manneskraft und Potenz <a href="https://share.google/abc">Jetzt bestellen</a>',
   });
-  assert.deepEqual(ids(result), ['recipient-subject', 'link-hosting', 'spam-words']);
+  assert.deepEqual(ids(result), ['recipient-name', 'link-hosting', 'spam-words']);
   assert.equal(result.level, 'phishing');
 });
 
@@ -182,4 +182,33 @@ test('legitimate newsletters and mails are not flagged', () => {
     const result = rules.analyze(mail);
     assert.equal(result.level, 'ok', mail.subject + ': ' + ids(result).join(', '));
   }
+});
+
+test('advance fee scam: company sender, replies to a free mail address, no visible recipient', () => {
+  const result = rules.analyze({
+    from: 'Spiros Latsis <test@company.example>',
+    replyTo: 'Spiros Latsis <someone@gmail.com>',
+    subject: 'SPENDE',
+    headers: { from: ['Spiros Latsis <test@company.example>'], 'authentication-results': ['mx.example.org; dmarc=pass; dkim=pass; spf=pass'] },
+    text: 'Ich plane ein gemeinnütziges Projekt in Deutschland. Sie müssen kein eigenes Geld beisteuern, da ich das Projekt mit 2 Millionen Euro finanziere.',
+  });
+  assert.deepEqual(ids(result), ['reply-to-freemail', 'no-recipient', 'spam-words']);
+  assert.equal(result.level, 'phishing');
+});
+
+test('lower case local part as salutation in the text', () => {
+  const result = rules.analyze({ from: 'Apotheke <a@shop.example>', to: 'mario@example.org', text: 'Guten Abend mario, mario, ist es Zeit?' });
+  assert.deepEqual(ids(result), ['recipient-name']);
+  const generic = rules.analyze({ from: 'a@shop.example', to: 'info@example.org', subject: 'Neue info', text: 'Weitere info, siehe unten.' });
+  assert.deepEqual(ids(generic), []);
+});
+
+test('the recipient address alone is no salutation (Google security mails show the account)', () => {
+  const result = rules.analyze({ from: 'Google <no-reply@google.com>', to: 'mario@example.org', text: 'Google-Logo mario@example.org Hallo Mario, wir aktualisieren unsere Bedingungen.' });
+  assert.deepEqual(ids(result), []);
+});
+
+test('links between domains of the same brand are fine (paypal.de -> news.paypal.com)', () => {
+  const result = rules.analyze({ from: 'PayPal <noreply@news.paypal.com>', html: '<a href="https://data.news.paypal.com/click?x=1">www.paypal.de/phishing</a>' });
+  assert.deepEqual(ids(result), []);
 });
