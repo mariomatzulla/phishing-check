@@ -228,3 +228,27 @@ test('GitHub notifications: version numbers are no domains, project names are no
   });
   assert.deepEqual(ids(result), []);
 });
+
+test('newsletter from a fresh domain: no unsubscribe header, address as recipient name', () => {
+  const result = rules.analyze({
+    from: 'Moderne Betriebslösungen <news@terj.example>',
+    to: '"mario@example.org" <mario@example.org>',
+    subject: 'Keine Kantine? So essen Ihre Mitarbeiter trotzdem warm',
+    headers: { from: ['news@terj.example'], to: ['"mario@example.org" <mario@example.org>'] },
+    html: '<a href="https://track.terj.example/subscriber/newsletter.php?r=1">ONLINEVIEW</a> … <a href="https://track.terj.example/x">Abmelden</a>',
+  });
+  assert.deepEqual(ids(result), ['mass-mail-no-unsubscribe', 'address-as-name']);
+  assert.equal(result.level, 'phishing');
+});
+
+test('newsletters with unsubscribe header and named recipients stay ok', () => {
+  const result = rules.analyze({
+    from: 'PayPal <noreply@news.paypal.com>',
+    to: 'Mario Matzulla <mario@example.org>',
+    headers: { from: ['PayPal <noreply@news.paypal.com>'], to: ['Mario Matzulla <mario@example.org>'], 'list-unsubscribe': ['<https://paypal.com/unsub>'] },
+    html: '<a href="https://www.paypal.com/x">Im Browser ansehen</a> <a href="https://www.paypal.com/u">Abmelden</a>',
+  });
+  assert.deepEqual(ids(result), []);
+  const personal = rules.analyze({ from: 'a@firma.de', to: 'mario@example.org', headers: { from: ['a@firma.de'] }, text: 'Hast du den Newsletter vom Verein schon gelesen?' });
+  assert.deepEqual(ids(personal), []);
+});

@@ -70,7 +70,7 @@
   const FREE_HOSTING = ['run.app', 'web.app', 'firebaseapp.com', 'appspot.com', 'pages.dev', 'workers.dev', 'r2.dev', 'github.io', 'netlify.app', 'vercel.app', 'glitch.me', 'blogspot.com', 'wixsite.com', 'weebly.com', 'webflow.io', 'share.google', 'sites.google.com', 'storage.googleapis.com', 'azurewebsites.net', 'blob.core.windows.net', 'ipfs.io', 'dweb.link', 'trycloudflare.com', 'onrender.com', 'herokuapp.com', 'ngrok.io', 'ngrok-free.app', 'framer.app', 'canva.site', 'notion.site', 'jimdosite.com'];
 
   const SPAM_PHRASES = ['manneskraft', 'potenz', 'erektion', 'viagra', 'cialis', 'liebesspiel', 'lustmomente', 'im schlafzimmer', 'im bett', 'leistungssteigernd', 'neutral verpackt', 'diskrete lieferung', 'ärztliche abwicklung',
-    'millionen euro', 'millionen dollar', 'millionen us-dollar', 'gemeinnütziges projekt', 'kein eigenes geld', 'erbschaft', 'nachlass', 'begünstigter', 'treuhand', 'spende von', 'wohltätig', 'abnehmen', 'abnehmspritze', 'fettverbrennung', 'gewinnspiel', 'verlosung', 'gutschein gewinnen', 'guthaben gewinnen', '100 % gratis', '100% gratis', 'kryptowährung', 'bitcoin', 'passives einkommen', 'tv-auftritt', 'höhle der löwen', 'männer-formel', 'casino', 'freispiele'];
+    'millionen euro', 'millionen dollar', 'chancen auf die millionen', 'chance auf die millionen', 'ziehung', 'lotterie', 'jackpot', 'glückslos', 'millionen us-dollar', 'gemeinnütziges projekt', 'kein eigenes geld', 'erbschaft', 'nachlass', 'begünstigter', 'treuhand', 'spende von', 'wohltätig', 'abnehmen', 'abnehmspritze', 'fettverbrennung', 'gewinnspiel', 'verlosung', 'gutschein gewinnen', 'guthaben gewinnen', '100 % gratis', '100% gratis', 'kryptowährung', 'bitcoin', 'passives einkommen', 'tv-auftritt', 'höhle der löwen', 'männer-formel', 'casino', 'freispiele'];
 
   /** Mail services where anybody can get an address. */
   const FREEMAIL = ['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.de', 'outlook.com', 'outlook.de', 'hotmail.com', 'hotmail.de', 'live.com', 'live.de', 'msn.com', 'aol.com', 'aol.de', 'icloud.com', 'me.com', 'gmx.de', 'gmx.net', 'gmx.at', 'gmx.ch', 'web.de', 't-online.de', 'freenet.de', 'proton.me', 'protonmail.com', 'mail.ru', 'yandex.ru', 'yandex.com', 'mail.com', 'zoho.com'];
@@ -79,6 +79,9 @@
   const GENERIC_LOCAL_PARTS = ['info', 'kontakt', 'contact', 'mail', 'email', 'office', 'post', 'service', 'support', 'admin', 'webmaster', 'team', 'hallo', 'hello', 'sales', 'news', 'rechnung', 'buchhaltung', 'bilder', 'verkauf', 'bestellung', 'shop', 'kunden', 'privat', 'home', 'familie'];
 
   const GREETING = '(?:hallo|hi|hey|moin|guten\\s+(?:tag|morgen|abend)|liebe[rs]?|sehr\\s+geehrte[rs]?|dear|für)';
+
+  /** Hints that a mail is a newsletter or other mass mail. */
+  const MASS_MAIL_MARKERS = /online.?version|webansicht|webseitenansicht|im browser (?:an)?(?:sehen|zeigen|öffnen)|onlineview|newsletter (?:ab)?bestellen|newsletter abmelden|vom newsletter|abmelden|abbestellen|unsubscribe/i;
 
   const GERMAN_WORDS = [' und ', ' der ', ' die ', ' das ', ' sie ', ' ihr ', ' ihre ', ' nicht ', ' mit ', ' für ', ' wir ', ' ist '];
 
@@ -329,6 +332,20 @@
     return findings;
   }
 
+  function ruleMassMail(mail) {
+    const findings = [];
+    // since 2024 big mail providers require an unsubscribe header from everybody sending mass mail
+    if (mail.headers.from && !mail.headers['list-unsubscribe'] && MASS_MAIL_MARKERS.test(mail.text + ' ' + mail.html)) {
+      findings.push({ id: 'mass-mail-no-unsubscribe', score: 3, text: 'Die Mail ist ein Newsletter, hat aber keine Abmelde-Kopfzeile, wie sie seriöse Versender inzwischen mitschicken müssen.' });
+    }
+    // "mario@example.org" <mario@example.org>: the sender knows nothing but the address, typical for bought lists
+    const recipients = String(mail.to || '').split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(parseAddress);
+    if (recipients.some((recipient) => recipient.address && lower(recipient.name) === recipient.address)) {
+      findings.push({ id: 'address-as-name', score: 2, text: 'Als Empfängername steht nur deine Mailadresse – der Absender kennt deinen Namen nicht.' });
+    }
+    return findings;
+  }
+
   function ruleSpamWords(mail) {
     const text = lower(mail.subject + ' ' + visibleText(mail));
     const found = SPAM_PHRASES.filter((phrase) => text.includes(phrase));
@@ -429,7 +446,7 @@
     return [{ id: 'pressure', score: Math.min(found.length, 3), text: 'Die Mail baut Druck auf („' + found.slice(0, 3).join('“, „') + '“).' }];
   }
 
-  const RULES = [ruleAuthentication, ruleDisplayNameAddress, ruleBrand, ruleMixedScript, ruleReplyTo, ruleNoRecipient, rulePunycode, ruleForeignDomain, ruleRecipient, ruleLinks, ruleAttachments, rulePressure, ruleSpamWords];
+  const RULES = [ruleAuthentication, ruleDisplayNameAddress, ruleBrand, ruleMixedScript, ruleReplyTo, ruleNoRecipient, rulePunycode, ruleForeignDomain, ruleRecipient, ruleMassMail, ruleLinks, ruleAttachments, rulePressure, ruleSpamWords];
 
   /**
    * @param {object} mail { from, replyTo, to, subject, headers, html, text, attachments }

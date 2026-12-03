@@ -30,7 +30,9 @@ Schlagwort **Phishing-Verdacht** und zeigt die Gründe als Hinweis über der Mai
 | Ausführbarer oder HTML-Anhang | 3 |
 | Archiv-Anhang | 1 |
 | Druck im Text („Konto gesperrt“, „innerhalb von 24 Stunden“ …) | 1–3 |
-| Typische Spam-Themen (Potenz, Gewinnspiel, Millionen-Spende, Krypto …) | 1–2 |
+| Newsletter ohne Abmelde-Kopfzeile (List-Unsubscribe) | 3 |
+| Empfängername ist nur die Mailadresse (`"mario@…" <mario@…>`) | 2 |
+| Typische Spam-Themen (Potenz, Gewinnspiel, Lotterie, Millionen-Spende, Krypto …) | 1–2 |
 
 Marken werden auch erkannt, wenn sie mit ähnlich aussehenden Zeichen geschrieben sind
 („DoctoIib“, „Dосtо|іb“).
