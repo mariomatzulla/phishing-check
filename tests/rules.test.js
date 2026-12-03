@@ -212,3 +212,13 @@ test('links between domains of the same brand are fine (paypal.de -> news.paypal
   const result = rules.analyze({ from: 'PayPal <noreply@news.paypal.com>', html: '<a href="https://data.news.paypal.com/click?x=1">www.paypal.de/phishing</a>' });
   assert.deepEqual(ids(result), []);
 });
+
+test('GitHub notifications: version numbers are no domains, project names are no salutation', () => {
+  const result = rules.analyze({
+    from: '"dependabot[bot]" <notifications@github.com>',
+    to: 'mariomatzulla/cal <cal@noreply.github.com>',
+    subject: '[mariomatzulla/cal] Update typo3/coding-standards requirement from ^0.8 to ^0.9',
+    html: '<a href="https://github.com/TYPO3/coding-standards/releases/tag/v0.9.0">v0.9.0</a> <a href="https://github.com/x/README.md">README.md</a>',
+  });
+  assert.deepEqual(ids(result), []);
+});

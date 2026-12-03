@@ -88,6 +88,9 @@
   /** Second level domains below which the registrable domain has three labels. */
   const TWO_LEVEL_SUFFIXES = ['co.uk', 'org.uk', 'ac.uk', 'com.au', 'co.at', 'or.at', 'co.jp', 'com.br', 'co.nz'];
 
+  /** Endings of link texts that are read as a domain (keeps "v0.9.0" or "README.md" out). */
+  const COMMON_TLDS = ['de', 'com', 'net', 'org', 'eu', 'at', 'ch', 'info', 'biz', 'io', 'co', 'uk', 'fr', 'nl', 'it', 'es', 'be', 'pl', 'online', 'shop', 'app'];
+
   const SHORTENERS = ['bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'is.gd', 'ow.ly', 'buff.ly', 'rebrand.ly', 'cutt.ly', 'shorturl.at', 'rb.gy', 't.ly'];
 
   const DANGEROUS_EXTENSIONS = ['exe', 'scr', 'com', 'bat', 'cmd', 'js', 'jse', 'vbs', 'vbe', 'wsf', 'hta', 'msi', 'ps1', 'jar', 'lnk', 'iso', 'img', 'vhd', 'html', 'htm', 'shtml', 'svg'];
@@ -308,10 +311,12 @@
       findings.push({ id: 'recipient-address', score: 2, text: 'Die Mail spricht dich mit deiner Mailadresse (' + used + ') statt mit deinem Namen an.' });
     }
     // the local part as name, written in lower case: "E-Rezept wartet, mario" / "Guten Abend mario,"
-    const localParts = recipients.map((address) => address.split('@')[0])
+    const localParts = recipients.filter((address) => !/(^|[.@-])no-?reply([.-]|$)/.test(address))
+      .map((address) => address.split('@')[0])
       .filter((local) => /^[a-z]{3,}$/.test(local) && !GENERIC_LOCAL_PARTS.includes(local));
-    const words = String(mail.subject).split(/[^\p{L}]+/u);
-    const name = localParts.find((local) => words.includes(local) || new RegExp('(^|[^\\p{L}])' + local + '\\s*,', 'u').test(start.slice(0, 200)));
+    // as a name it follows a comma in the subject ("wartet, mario") or comes before one in the text ("Guten Abend mario,")
+    const name = localParts.find((local) => new RegExp(',\\s*' + local + '\\s*[!?.]*$', 'u').test(String(mail.subject))
+      || new RegExp('(^|[^\\p{L}])' + local + '\\s*,', 'u').test(start.slice(0, 200)));
     if (name) {
       findings.push({ id: 'recipient-name', score: 2, text: 'Die Mail nennt dich „' + name + '“ – den Anfang deiner Mailadresse, kleingeschrieben. Das ist typisch für automatisch erzeugten Spam.' });
     }
@@ -370,7 +375,8 @@
       if (!host) {
         continue;
       }
-      const shownHost = hostOf(/^[a-z]+:\/\//i.test(link.text) ? link.text : (/^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(link.text) ? 'https://' + link.text : ''));
+      const domainLike = link.text.match(/^(?:www\.)?(?:[a-z0-9-]+\.)+([a-z]{2,})(?:\/\S*)?$/i);
+      const shownHost = hostOf(/^[a-z]+:\/\//i.test(link.text) ? link.text : (domainLike && COMMON_TLDS.includes(lower(domainLike[1])) ? 'https://' + link.text : ''));
       if (shownHost && !sameOwner(shownHost, host)) {
         add({ id: 'link-mismatch', score: 3, text: 'Ein Link zeigt „' + link.text + '“ an, führt aber zu ' + host + '.' });
       }
