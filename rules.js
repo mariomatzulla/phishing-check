@@ -70,6 +70,7 @@
   const FREE_HOSTING = ['run.app', 'web.app', 'firebaseapp.com', 'appspot.com', 'pages.dev', 'workers.dev', 'r2.dev', 'github.io', 'netlify.app', 'vercel.app', 'glitch.me', 'blogspot.com', 'wixsite.com', 'weebly.com', 'webflow.io', 'share.google', 'sites.google.com', 'storage.googleapis.com', 'azurewebsites.net', 'blob.core.windows.net', 'ipfs.io', 'dweb.link', 'trycloudflare.com', 'onrender.com', 'herokuapp.com', 'ngrok.io', 'ngrok-free.app', 'framer.app', 'canva.site', 'notion.site', 'jimdosite.com'];
 
   const SPAM_PHRASES = ['manneskraft', 'potenz', 'erektion', 'viagra', 'cialis', 'liebesspiel', 'lustmomente', 'im schlafzimmer', 'im bett', 'leistungssteigernd', 'neutral verpackt', 'diskrete lieferung', 'ärztliche abwicklung',
+    'fordere deinen preis', 'fordern sie ihren preis', 'preis anfordern', 'ihr preis wartet', 'bonusgeschenk', 'treueprämie', 'jubiläums-set', 'gratis-set',
     'millionen euro', 'millionen dollar', 'chancen auf die millionen', 'chance auf die millionen', 'ziehung', 'lotterie', 'jackpot', 'glückslos', 'millionen us-dollar', 'gemeinnütziges projekt', 'kein eigenes geld', 'erbschaft', 'nachlass', 'begünstigter', 'treuhand', 'spende von', 'wohltätig', 'abnehmen', 'abnehmspritze', 'fettverbrennung', 'gewinnspiel', 'verlosung', 'gutschein gewinnen', 'guthaben gewinnen', '100 % gratis', '100% gratis', 'kryptowährung', 'bitcoin', 'passives einkommen', 'tv-auftritt', 'höhle der löwen', 'männer-formel', 'casino', 'freispiele'];
 
   /** Mail services where anybody can get an address. */
@@ -100,7 +101,10 @@
   /** Endings of link texts that are read as a domain (keeps "v0.9.0" or "README.md" out). */
   const COMMON_TLDS = ['de', 'com', 'net', 'org', 'eu', 'at', 'ch', 'info', 'biz', 'io', 'co', 'uk', 'fr', 'nl', 'it', 'es', 'be', 'pl', 'online', 'shop', 'app'];
 
-  const SHORTENERS = ['bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'is.gd', 'ow.ly', 'buff.ly', 'rebrand.ly', 'cutt.ly', 'shorturl.at', 'rb.gy', 't.ly'];
+  const SHORTENERS = ['bit.ly', 'tinyurl.com', 't.co', 'goo.gl', 'is.gd', 'ow.ly', 'buff.ly', 'rebrand.ly', 'cutt.ly', 'shorturl.at', 'rb.gy', 't.ly', 'pinurl.to', 'tiny.cc', 'v.gd', 's.id', 'urlz.fr', 'shorturl.asia', 'qrco.de'];
+
+  /** HTML entities that appear in German mails ("Pr&auml;mie"). */
+  const ENTITIES = { auml: 'ä', ouml: 'ö', uuml: 'ü', Auml: 'Ä', Ouml: 'Ö', Uuml: 'Ü', szlig: 'ß', ndash: '–', mdash: '—', euro: '€', quot: '"', apos: "'", lt: '<', gt: '>', bdquo: '„', ldquo: '“', rdquo: '”' };
 
   const DANGEROUS_EXTENSIONS = ['exe', 'scr', 'com', 'bat', 'cmd', 'js', 'jse', 'vbs', 'vbe', 'wsf', 'hta', 'msi', 'ps1', 'jar', 'lnk', 'iso', 'img', 'vhd', 'html', 'htm', 'shtml', 'svg'];
   const ARCHIVE_EXTENSIONS = ['zip', 'rar', '7z', 'gz', 'tar', 'cab', 'arj'];
@@ -176,6 +180,9 @@
       .replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ')
       .replace(/<[^>]+>/g, ' ')
       .replace(/&nbsp;/gi, ' ')
+      .replace(/&#(\d+);/g, (all, code) => String.fromCodePoint(Number(code)))
+      .replace(/&#x([0-9a-f]+);/gi, (all, code) => String.fromCodePoint(parseInt(code, 16)))
+      .replace(/&([a-z]+);/gi, (all, name) => ENTITIES[name] ?? all)
       .replace(/&amp;/gi, '&')
       .replace(/\s+/g, ' ')
       .trim();
@@ -287,6 +294,14 @@
         return [{ id: 'brand-subject', score: 3, text: 'Der Betreff nennt ' + brand + ', die Mail kommt aber von ' + domain + '.' }];
       }
     }
+    // the brand as page title or at the very top of the mail, where the logo usually is
+    const title = stripTags((mail.html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || ['', ''])[1]);
+    const top = stripTags(mail.html.replace(/<title[^>]*>[\s\S]*?<\/title>/i, '')).slice(0, 80) || mail.text.trim().slice(0, 80);
+    for (const [brand, domains] of Object.entries(BRANDS)) {
+      if (!BRANDS_NOT_IN_SUBJECT.includes(brand) && !belongsTo(domain, domains) && (hasBrand(title, brand) || hasBrand(top, brand))) {
+        return [{ id: 'brand-body', score: 3, text: 'Die Mail tritt als ' + brand + ' auf (Titel bzw. Kopf der Mail), kommt aber von ' + domain + '.' }];
+      }
+    }
     return [];
   }
 
@@ -347,7 +362,7 @@
   }
 
   function ruleSpamWords(mail) {
-    const text = lower(mail.subject + ' ' + visibleText(mail));
+    const text = lower(mail.from.name + ' ' + mail.subject + ' ' + visibleText(mail));
     const found = SPAM_PHRASES.filter((phrase) => text.includes(phrase));
     if (found.length === 0) {
       return [];
@@ -366,6 +381,24 @@
       return [{ id: 'reply-to-freemail', score: 3, text: 'Die Mail kommt von ' + fromDomain + ', Antworten gehen aber an die private Adresse ' + reply + '.' }];
     }
     return [{ id: 'reply-to', score: 2, text: 'Antworten gehen nicht an den Absender, sondern an ' + reply + '.' }];
+  }
+
+  /**
+   * The mail was delivered to you, but is addressed to somebody else and is no mailing list:
+   * you only got a blind copy of a mass mailing.
+   */
+  function ruleOtherRecipient(mail) {
+    const header = (name) => (mail.headers[name] || []).join(', ');
+    const delivered = (header('x-original-to') + ', ' + header('delivered-to')).match(/[^\s<>",;]+@[^\s<>",;]+/g) || [];
+    const recipients = String(mail.to || '').match(/[^\s<>",;]+@[^\s<>",;]+/g) || [];
+    if (delivered.length === 0 || recipients.length === 0 || mail.headers['list-id'] || mail.headers['list-unsubscribe']) {
+      return [];
+    }
+    const own = delivered.map(lower);
+    if (recipients.some((address) => own.includes(lower(address)))) {
+      return [];
+    }
+    return [{ id: 'other-recipient', score: 2, text: 'Die Mail ist an ' + recipients[0] + ' adressiert, nicht an dich – du hast nur eine verdeckte Kopie einer Massenmail bekommen.' }];
   }
 
   function ruleNoRecipient(mail) {
@@ -446,7 +479,7 @@
     return [{ id: 'pressure', score: Math.min(found.length, 3), text: 'Die Mail baut Druck auf („' + found.slice(0, 3).join('“, „') + '“).' }];
   }
 
-  const RULES = [ruleAuthentication, ruleDisplayNameAddress, ruleBrand, ruleMixedScript, ruleReplyTo, ruleNoRecipient, rulePunycode, ruleForeignDomain, ruleRecipient, ruleMassMail, ruleLinks, ruleAttachments, rulePressure, ruleSpamWords];
+  const RULES = [ruleAuthentication, ruleDisplayNameAddress, ruleBrand, ruleMixedScript, ruleReplyTo, ruleOtherRecipient, ruleNoRecipient, rulePunycode, ruleForeignDomain, ruleRecipient, ruleMassMail, ruleLinks, ruleAttachments, rulePressure, ruleSpamWords];
 
   /**
    * @param {object} mail { from, replyTo, to, subject, headers, html, text, attachments }

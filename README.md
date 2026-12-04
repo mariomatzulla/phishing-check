@@ -14,12 +14,14 @@ Schlagwort **Phishing-Verdacht** und zeigt die Gründe als Hinweis über der Mai
 | Anzeigename nennt eine Marke (PayPal, Sparkasse, DHL …), Domain gehört nicht dazu | 4 |
 | Absenderdomain enthält eine Marke, gehört aber nicht dazu | 4 |
 | Betreff nennt eine Marke, Domain gehört nicht dazu | 3 |
+| Mail tritt im Titel oder ganz oben (Logo) als Marke auf, Domain gehört nicht dazu | 3 |
 | Getarnte Buchstaben aus anderen Alphabeten in Name oder Betreff („Веѕtätіgυng“) | 4 |
 | Deutschsprachige Mail von ungewöhnlicher Länderdomain (.jp, .com.br …) | 2 |
 | Anrede mit der Mailadresse statt dem Namen | 2 |
 | Anfang der Mailadresse kleingeschrieben als Name („…, mario“, „Guten Abend mario,“) | 2 |
 | Reply-To geht an eine andere Domain | 2 |
 | Firmenabsender, Antworten gehen aber an eine Freemail-Adresse (gmail, gmx …) | 3 |
+| Mail ist an jemand anderen adressiert, keine Mailingliste (verdeckte Kopie einer Massenmail) | 2 |
 | Kein sichtbarer Empfänger (verdeckt an viele verschickt) | 1 |
 | Absenderdomain in Punycode (xn--) | 3 |
 | Link-Text zeigt andere Domain als das Ziel | 3 |
@@ -32,7 +34,7 @@ Schlagwort **Phishing-Verdacht** und zeigt die Gründe als Hinweis über der Mai
 | Druck im Text („Konto gesperrt“, „innerhalb von 24 Stunden“ …) | 1–3 |
 | Newsletter ohne Abmelde-Kopfzeile (List-Unsubscribe) | 3 |
 | Empfängername ist nur die Mailadresse (`"mario@…" <mario@…>`) | 2 |
-| Typische Spam-Themen (Potenz, Gewinnspiel, Lotterie, Millionen-Spende, Krypto …) | 1–2 |
+| Typische Spam-Themen (Potenz, Gewinnspiel, „Fordere deinen Preis an“, Lotterie, Millionen-Spende, Krypto …) | 1–2 |
 
 Marken werden auch erkannt, wenn sie mit ähnlich aussehenden Zeichen geschrieben sind
 („DoctoIib“, „Dосtо|іb“).

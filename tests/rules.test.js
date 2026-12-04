@@ -252,3 +252,30 @@ test('newsletters with unsubscribe header and named recipients stay ok', () => {
   const personal = rules.analyze({ from: 'a@firma.de', to: 'mario@example.org', headers: { from: ['a@firma.de'] }, text: 'Hast du den Newsletter vom Verein schon gelesen?' });
   assert.deepEqual(ids(personal), []);
 });
+
+test('brand only in the mail body: title or logo at the top', () => {
+  const result = rules.analyze({
+    from: 'Bonusgeschenkteam <mailer@123.hoster.example>',
+    to: 'info@someone-else.example',
+    subject: 'Ihre Meinung macht den Unterschied',
+    headers: { from: ['mailer@123.hoster.example'], 'x-original-to': ['mario@example.org'], 'delivered-to': ['mario@example.org'] },
+    html: '<html><head><title>Doctolib Medicare Kit</title></head><body><b>Doctolib</b> Erinnerung bez&uuml;glich Ihrer Pr&auml;mie <a href="https://dash.pinurl.to/x">FORDERE DEINEN PREIS AN</a></body></html>',
+  });
+  assert.deepEqual(ids(result).sort(), ['brand-body', 'link-shortener', 'other-recipient', 'spam-words'].sort());
+  assert.equal(result.level, 'phishing');
+});
+
+test('brand further down in the text is no claim to be that brand', () => {
+  const result = rules.analyze({
+    from: 'Praxis Dr. Muster <info@praxis-muster.example>',
+    html: '<p>Liebe Patientinnen und Patienten, unsere Sprechzeiten ändern sich ab Januar. Termine können Sie wie gewohnt telefonisch oder online über Doctolib buchen.</p>',
+  });
+  assert.deepEqual(ids(result), []);
+});
+
+test('mail addressed to somebody else: only for mails that are no mailing list', () => {
+  const headers = { 'delivered-to': ['mario@example.org'] };
+  assert.deepEqual(ids(rules.analyze({ from: 'a@firma.example', to: 'info@other.example', headers })), ['other-recipient']);
+  assert.deepEqual(ids(rules.analyze({ from: 'a@firma.example', to: 'Mario <mario@example.org>', headers })), []);
+  assert.deepEqual(ids(rules.analyze({ from: 'a@firma.example', to: 'liste@verein.example', headers: Object.assign({ 'list-id': ['<liste.verein.example>'] }, headers) })), []);
+});
