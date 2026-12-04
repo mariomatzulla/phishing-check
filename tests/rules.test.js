@@ -279,3 +279,29 @@ test('mail addressed to somebody else: only for mails that are no mailing list',
   assert.deepEqual(ids(rules.analyze({ from: 'a@firma.example', to: 'Mario <mario@example.org>', headers })), []);
   assert.deepEqual(ids(rules.analyze({ from: 'a@firma.example', to: 'liste@verein.example', headers: Object.assign({ 'list-id': ['<liste.verein.example>'] }, headers) })), []);
 });
+
+test('forwarded phishing: the sender of the original mail is judged', () => {
+  const result = rules.analyze({
+    from: 'Rainer <rainer@t-online.example>',
+    to: 'Mario <mario@example.org>',
+    subject: 'Fwd: ELS TE R – Ablage im ELS TE R-Portal',
+    text: '\n-------- Weitergeleitete Nachricht --------\nBetreff: \tELS TE R – Ablage im ELS TE R-Portal –\nVorgangsinfo\nVon: \tPrüfd atenverwaltung EL STE R <someone770@hotmail.com>\nAn: \trainer@t-online.example\n\n\nGuten Tag,\nwir wend‏en uns an Sie, da in Ihrem ELS‏TE‏R-Po‏stfach eine Aufgabe liegt.',
+    html: '<div class="moz-forward-container">-------- Weitergeleitete Nachricht -------- <a href="https://sear%63h.a%70p.go%6F.g%6C/Z25">Elektronisch bestätigen</a></div>',
+  });
+  assert.deepEqual(ids(result).sort(), ['forwarded-brand-name', 'hidden-characters', 'link-encoded', 'link-shortener'].sort());
+  assert.equal(result.level, 'phishing');
+});
+
+test('forwarded genuine mail stays ok', () => {
+  const result = rules.analyze({
+    from: 'Rainer <rainer@t-online.example>',
+    subject: 'WG: Ihr ELSTER-Postfach',
+    text: '-----Original-Nachricht-----\nVon: ELSTER <noreply@elster.de>\nBetreff: Ihr ELSTER-Postfach\n\nIn Ihrem Postfach liegt eine neue Nachricht.',
+  });
+  assert.deepEqual(ids(result), []);
+});
+
+test('spaced out brand names are found, words that only contain the letters are not', () => {
+  assert.deepEqual(ids(rules.analyze({ from: 'EL STE R Service <a@hotmail.example>' })), ['brand-name']);
+  assert.deepEqual(ids(rules.analyze({ from: 'Hotel Sternen <info@hotel-sternen.example>' })), []);
+});

@@ -142,8 +142,20 @@
 
   function hostOf(url) {
     const match = String(url || '').trim().match(/^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?([^/:?#]+)/i);
-    return match ? lower(match[1]).replace(/\.$/, '') : '';
+    if (!match) {
+      return '';
+    }
+    let host = match[1];
+    try {
+      host = decodeURIComponent(host);
+    } catch (error) {
+      // keep the raw host
+    }
+    return lower(host).replace(/\.$/, '');
   }
+
+  /** Invisible characters used to break up words for spam filters (not the joiners used by emoji). */
+  const INVISIBLE = /[\u200b\u200e\u200f\u2060\u2061\u2062\u2063\ufeff]/g;
 
   /** www.login.paypal.co.uk -> paypal.co.uk */
   function baseDomain(host) {
@@ -219,7 +231,7 @@
 
   /** Replaces look-alike letters and digits so "Dосtо|іb" and "DoctoIib" both become "doctoiib". */
   function fold(value) {
-    return Array.from(String(value || ''), (character) => CONFUSABLES[character] || character).join('')
+    return Array.from(String(value || '').replace(INVISIBLE, ''), (character) => CONFUSABLES[character] || character).join('')
       .toLowerCase()
       .replace(/[l|1!]/g, 'i')
       .replace(/0/g, 'o');
@@ -236,7 +248,16 @@
       // only the bank in capitals, not "Dipl.-Ing." or words ending in -ing
       return /(^|[^A-Za-z])ING([^A-Za-z.]|$)/.test(String(text || ''));
     }
-    return brandPattern(fold(brand)).test(fold(text));
+    const folded = fold(text);
+    if (brandPattern(fold(brand)).test(folded)) {
+      return true;
+    }
+    // spaced out to fool filters: "EL STE R", "ELS TE R"
+    if (brand.length >= 5 && /^[a-zäöü0-9]+$/.test(brand)) {
+      const spaced = Array.from(fold(brand)).map((letter) => letter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[ \\t]?');
+      return new RegExp('(^|[^a-z0-9äöüß])' + spaced + '($|[^a-z0-9äöüß])', 'i').test(folded);
+    }
+    return false;
   }
 
   function visibleText(mail) {
@@ -288,6 +309,10 @@
       if (brand !== 'ing' && !brand.includes(' ') && baseDomain(domain).includes(brand)) {
         return [{ id: 'brand-domain', score: 4, text: 'Die Absenderdomain ' + domain + ' enthält „' + brand + '“, gehört aber nicht zu ' + brand + '.' }];
       }
+    }
+    // a forward carries the subject and the top of the original mail, its sender is judged by ruleForwarded()
+    if (forwardedMail(mail)) {
+      return [];
     }
     for (const [brand, domains] of Object.entries(BRANDS)) {
       if (!BRANDS_NOT_IN_SUBJECT.includes(brand) && !belongsTo(domain, domains) && hasBrand(mail.subject, brand)) {
@@ -401,6 +426,67 @@
     return [{ id: 'other-recipient', score: 2, text: 'Die Mail ist an ' + recipients[0] + ' adressiert, nicht an dich – du hast nur eine verdeckte Kopie einer Massenmail bekommen.' }];
   }
 
+  /** Words broken up by invisible characters: "wend\u200fen", "ELS\u200fTE\u200fR". */
+  function ruleHiddenCharacters(mail) {
+    const text = mail.subject + ' ' + mail.from.name + ' ' + mail.text + ' ' + stripTags(mail.html);
+    const inside = text.match(/\p{L}[\u200b\u200e\u200f\u2060\u2061\u2062\u2063\ufeff]+\p{L}/gu) || [];
+    if (inside.length < 3) {
+      return [];
+    }
+    return [{ id: 'hidden-characters', score: 3, text: 'In ' + inside.length + ' Wörtern stecken unsichtbare Zeichen – so werden Spamfilter ausgetrickst.' }];
+  }
+
+  /** Text of an HTML body with line breaks kept, to read forwarded header blocks. */
+  function htmlToLines(html) {
+    return stripTags(String(html || '').replace(/<br\s*\/?>|<\/(?:p|div|tr|table|h\d|li)>/gi, '\u2028'))
+      .replace(/ ?\u2028 ?/g, '\n');
+  }
+
+  const FORWARD_MARKER = /-{3,}\s*(?:weitergeleitete nachricht|original-?nachricht|forwarded message|original message)\s*-{3,}/i;
+
+  /** The original mail inside a forward, as far as the forwarded header block tells. */
+  function forwardedMail(mail) {
+    const text = mail.text.trim() !== '' ? mail.text : htmlToLines(mail.html);
+    const start = text.search(FORWARD_MARKER);
+    if (start === -1) {
+      return null;
+    }
+    const block = text.slice(start).split(/\r?\n/).slice(1, 16).join('\n');
+    const field = (names) => {
+      const match = block.match(new RegExp('^\\s*(?:' + names + '):[ \\t]*(.*(?:\\n(?![ \\t]*[\\p{L}-]+:)[ \\t]*\\S.*)*)', 'imu'));
+      return match ? match[1].replace(/\s+/g, ' ').trim() : '';
+    };
+    const from = field('von|from');
+    if (!from) {
+      return null;
+    }
+    const htmlStart = mail.html.search(FORWARD_MARKER);
+    return {
+      from: parseAddress(from.replace(/^(.*?)\s*\[mailto:([^\]]+)\]$/, '$1 <$2>')),
+      replyTo: { name: '', address: '' },
+      to: field('an|to'),
+      subject: field('betreff|subject'),
+      headers: {},
+      html: htmlStart === -1 ? '' : mail.html.slice(htmlStart),
+      text: text.slice(start),
+      attachments: [],
+    };
+  }
+
+  /**
+   * Somebody forwards a mail (often to ask if it is real): judge the sender of the
+   * forwarded mail, the content is already judged as part of this mail.
+   */
+  function ruleForwarded(mail) {
+    const inner = forwardedMail(mail);
+    if (!inner || !inner.from.address) {
+      return [];
+    }
+    return [ruleDisplayNameAddress, ruleBrand, ruleMixedScript, rulePunycode, ruleForeignDomain]
+      .flatMap((rule) => rule(inner))
+      .map((finding) => Object.assign({}, finding, { id: 'forwarded-' + finding.id, text: 'Weitergeleitete Mail: ' + finding.text }));
+  }
+
   function ruleNoRecipient(mail) {
     // only judged when the complete header is known (it always has a From line)
     if (String(mail.to || '').trim() === '' && mail.headers.from && !mail.headers.to) {
@@ -435,6 +521,9 @@
       const shownHost = hostOf(/^[a-z]+:\/\//i.test(link.text) ? link.text : (domainLike && COMMON_TLDS.includes(lower(domainLike[1])) ? 'https://' + link.text : ''));
       if (shownHost && !sameOwner(shownHost, host)) {
         add({ id: 'link-mismatch', score: 3, text: 'Ein Link zeigt „' + link.text + '“ an, führt aber zu ' + host + '.' });
+      }
+      if (/%[0-9a-f]{2}/i.test(String(link.href).split(/[/?#]/)[2] || '')) {
+        add({ id: 'link-encoded', score: 3, text: 'Ein Link versteckt seine Adresse hinter Prozent-Codes (' + host + ') – das macht kein seriöser Absender.' });
       }
       if (isIpAddress(host)) {
         add({ id: 'link-ip', score: 3, text: 'Ein Link führt direkt zu einer IP-Adresse (' + host + ') statt zu einer Domain.' });
@@ -479,7 +568,7 @@
     return [{ id: 'pressure', score: Math.min(found.length, 3), text: 'Die Mail baut Druck auf („' + found.slice(0, 3).join('“, „') + '“).' }];
   }
 
-  const RULES = [ruleAuthentication, ruleDisplayNameAddress, ruleBrand, ruleMixedScript, ruleReplyTo, ruleOtherRecipient, ruleNoRecipient, rulePunycode, ruleForeignDomain, ruleRecipient, ruleMassMail, ruleLinks, ruleAttachments, rulePressure, ruleSpamWords];
+  const RULES = [ruleAuthentication, ruleDisplayNameAddress, ruleBrand, ruleMixedScript, ruleReplyTo, ruleOtherRecipient, ruleNoRecipient, ruleHiddenCharacters, ruleForwarded, rulePunycode, ruleForeignDomain, ruleRecipient, ruleMassMail, ruleLinks, ruleAttachments, rulePressure, ruleSpamWords];
 
   /**
    * @param {object} mail { from, replyTo, to, subject, headers, html, text, attachments }
@@ -506,7 +595,7 @@
     return { score, level, findings, trusted: false };
   }
 
-  const api = { analyze, parseAddress, domainOf, hostOf, baseDomain, extractLinks, authenticationResults, fold, mixedScriptWords, BRANDS };
+  const api = { forwardedMail, analyze, parseAddress, domainOf, hostOf, baseDomain, extractLinks, authenticationResults, fold, mixedScriptWords, BRANDS };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
   } else {
