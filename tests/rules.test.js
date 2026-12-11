@@ -305,3 +305,37 @@ test('spaced out brand names are found, words that only contain the letters are 
   assert.deepEqual(ids(rules.analyze({ from: 'EL STE R Service <a@hotmail.example>' })), ['brand-name']);
   assert.deepEqual(ids(rules.analyze({ from: 'Hotel Sternen <info@hotel-sternen.example>' })), []);
 });
+
+test('brand mail with the logo from Wikipedia or imgur', () => {
+  const result = rules.analyze({
+    from: '"McAfee Abrechnungsdienst" <sicherheit@zufall-domain.example>',
+    replyTo: 'reply@andere-domain.example',
+    subject: 'Sicherheitswarnung: 4 Bedrohungen erfordern sofortiges Handeln',
+    html: '<img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cf/McAfee_logo.svg/500px-McAfee_logo.svg.png" alt="McAfee"><p>Ihre Zahlung wurde abgelehnt, Ihr Schutz wurde ausgesetzt.</p>',
+  });
+  assert.deepEqual(ids(result).sort(), ['brand-name', 'image-foreign-host', 'pressure', 'reply-to'].sort());
+  assert.equal(result.level, 'phishing');
+  assert.deepEqual(ids(rules.analyze({ from: 'Shop <news@shop.example>', html: '<img src="https://i.imgur.com/abc.png">' })), ['image-foreign-host']);
+  assert.deepEqual(ids(rules.analyze({ from: 'Shop <news@shop.example>', html: '<img src="https://cdn.shop.example/logo.png">' })), []);
+});
+
+test('parcel and subscription brands', () => {
+  assert.deepEqual(ids(rules.analyze({ from: 'PostNord <dummy@zufall.example>', html: '<a href="https://storage.googleapis.com/told/index.html">Betal</a>' })).sort(), ['brand-name', 'link-hosting']);
+  assert.deepEqual(ids(rules.analyze({ from: 'Spotify <send6@zufall.example>', subject: 'Your Premium Access is Ending Soon' })).sort(), ['brand-name', 'pressure']);
+  assert.deepEqual(ids(rules.analyze({ from: 'Spotify <no-reply@spotify.com>', subject: 'Dein Wochenmix' })), []);
+});
+
+test('cold advertising from a generic mailing domain', () => {
+  const advertising = {
+    from: '"Tankkarten-Vergleich" <news@news-service.example>',
+    subject: 'Tankkarte schon ab 1 Fahrzeug – Angebote kostenlos vergleichen',
+    headers: { 'list-unsubscribe': ['<https://link.news-service.example/unsubscribe>'] },
+    html: '<p>Hallo,</p><p>Kostenlose Vergleichsangebote für Tankkarten.</p>',
+  };
+  const result = rules.analyze(advertising);
+  assert.deepEqual(ids(result), ['generic-sender-domain', 'lead-advertising']);
+  assert.equal(result.level, 'phishing');
+  // a company newsletter from its own domain is fine, as is a single mail from a generic domain
+  assert.deepEqual(ids(rules.analyze(Object.assign({}, advertising, { from: 'Tankstelle Meier <news@tankstelle-meier.example>' }))), []);
+  assert.deepEqual(ids(rules.analyze({ from: 'Hans <hans@mail-service.example>', html: '<p>Hallo Mario, bis morgen!</p>' })), []);
+});

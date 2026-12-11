@@ -57,6 +57,12 @@
     'lidl': ['lidl.de', 'lidl.com'],
     'aldi': ['aldi-sued.de', 'aldi-nord.de', 'aldi.de'],
     'kleinanzeigen': ['kleinanzeigen.de'],
+    'postnord': ['postnord.dk', 'postnord.se', 'postnord.no', 'postnord.fi', 'postnord.com'],
+    'mcafee': ['mcafee.com', 'mcafee.de'],
+    'norton': ['norton.com', 'nortonlifelock.com', 'gen.digital'],
+    'avira': ['avira.com'],
+    'kaspersky': ['kaspersky.com', 'kaspersky.de'],
+    'spotify': ['spotify.com'],
     'höhle der löwen': ['vox.de', 'rtl.de'],
   };
 
@@ -118,7 +124,18 @@
     'ihr postfach ist voll', 'speicherplatz ist voll', 'passwort läuft ab',
     'sie haben gewonnen', 'rückerstattung', 'steuerrückerstattung',
     'verify your account', 'account suspended', 'unusual activity', 'confirm your identity', 'within 24 hours',
+    'zahlung wurde abgelehnt', 'zahlung abgelehnt', 'schutz wurde ausgesetzt', 'schutz sofort reaktivieren', 'aktualisieren sie jetzt ihre daten',
+    'bedrohungen wurden', 'payment declined', 'payment failed', 'update your payment', 'access is ending', 'subscription has expired',
   ];
+
+  /** Free image hosts: real companies do not take their own logo from Wikipedia or imgur. */
+  const FOREIGN_IMAGE_HOSTS = ['wikimedia.org', 'wikipedia.org', 'imgur.com', 'ibb.co', 'postimg.cc', 'postimages.org', 'imageshack.com', 'tinypic.com', 'gyazo.com'];
+
+  /** Words of sender domains that stand for "some mailing service" rather than a company ("news-service.net"). */
+  const GENERIC_DOMAIN_WORDS = ['news', 'newsletter', 'letter', 'service', 'services', 'mail', 'mails', 'mailing', 'mailer', 'info', 'infos', 'marketing', 'promo', 'promotion', 'angebot', 'angebote', 'deal', 'deals', 'versand', 'send', 'sender', 'kampagne', 'campaign', 'update', 'updates', 'notify', 'notification'];
+
+  /** Lead-generation phrases of cold advertising ("Angebote kostenlos vergleichen"). */
+  const LEAD_PHRASES = ['kostenlos vergleichen', 'vergleichsangebote', 'unverbindliche angebote', 'angebote anfordern', 'angebote einholen', 'jetzt vergleichen'];
 
   function lower(value) {
     return String(value || '').toLowerCase();
@@ -559,6 +576,40 @@
     return findings;
   }
 
+  /** Logo or pictures loaded from Wikipedia, imgur & Co. instead of the company's own server. */
+  function ruleForeignImages(mail) {
+    const pattern = /<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+    for (const match of mail.html.matchAll(pattern)) {
+      const host = hostOf(match[1] || match[2] || match[3]);
+      if (host && FOREIGN_IMAGE_HOSTS.some((service) => host === service || host.endsWith('.' + service))) {
+        return [{ id: 'image-foreign-host', score: 2, text: 'Bilder bzw. das Logo kommen von ' + host + ' – Firmen laden ihr Logo nicht aus der Wikipedia oder von Bilderdiensten.' }];
+      }
+    }
+    return [];
+  }
+
+  /**
+   * Mass mail from a domain that is only a mailing service name ("news-service.net"): address dealers send
+   * advertising for others that way; companies send from their own name.
+   */
+  function ruleGenericSenderDomain(mail) {
+    const domain = domainOf(mail.from.address);
+    const base = baseDomain(domain);
+    const name = base.split('.')[0];
+    const words = name.split(/[-_0-9]+/).filter(Boolean);
+    const massMail = mail.headers['list-unsubscribe'] || MASS_MAIL_MARKERS.test(mail.text + ' ' + mail.html);
+    if (!massMail || words.length === 0 || !words.every((word) => GENERIC_DOMAIN_WORDS.includes(word))) {
+      return [];
+    }
+    const findings = [{ id: 'generic-sender-domain', score: 3, text: 'Die Werbung kommt von ' + base + ' – das ist ein allgemeiner Versanddienst, kein Firmenname. So verschicken Adresshändler Werbung im Auftrag anderer.' }];
+    const text = lower(mail.subject + ' ' + visibleText(mail));
+    const lead = LEAD_PHRASES.filter((phrase) => text.includes(phrase));
+    if (lead.length) {
+      findings.push({ id: 'lead-advertising', score: 2, text: 'Typische Kaltakquise: „' + lead.slice(0, 2).join('“, „') + '“.' });
+    }
+    return findings;
+  }
+
   function rulePressure(mail) {
     const text = lower(mail.subject + ' ' + mail.text + ' ' + stripTags(mail.html));
     const found = PRESSURE_PHRASES.filter((phrase) => text.includes(phrase));
@@ -568,7 +619,7 @@
     return [{ id: 'pressure', score: Math.min(found.length, 3), text: 'Die Mail baut Druck auf („' + found.slice(0, 3).join('“, „') + '“).' }];
   }
 
-  const RULES = [ruleAuthentication, ruleDisplayNameAddress, ruleBrand, ruleMixedScript, ruleReplyTo, ruleOtherRecipient, ruleNoRecipient, ruleHiddenCharacters, ruleForwarded, rulePunycode, ruleForeignDomain, ruleRecipient, ruleMassMail, ruleLinks, ruleAttachments, rulePressure, ruleSpamWords];
+  const RULES = [ruleAuthentication, ruleDisplayNameAddress, ruleBrand, ruleMixedScript, ruleReplyTo, ruleOtherRecipient, ruleNoRecipient, ruleHiddenCharacters, ruleForwarded, rulePunycode, ruleForeignDomain, ruleRecipient, ruleMassMail, ruleLinks, ruleAttachments, ruleForeignImages, ruleGenericSenderDomain, rulePressure, ruleSpamWords];
 
   /**
    * @param {object} mail { from, replyTo, to, subject, headers, html, text, attachments }

@@ -36,6 +36,9 @@ Schlagwort **Phishing-Verdacht** und zeigt die Gründe als Hinweis über der Mai
 | Newsletter ohne Abmelde-Kopfzeile (List-Unsubscribe) | 3 |
 | Empfängername ist nur die Mailadresse (`"mario@…" <mario@…>`) | 2 |
 | Typische Spam-Themen (Potenz, Gewinnspiel, „Fordere deinen Preis an“, Lotterie, Millionen-Spende, Krypto …) | 1–2 |
+| Logo bzw. Bilder von Wikipedia, imgur & Co. statt vom eigenen Server | 2 |
+| Werbung von einer Domain, die nur „Versanddienst“ heißt (news-service.net …), kein Firmenname | 3 |
+| dazu typische Kaltakquise („Angebote kostenlos vergleichen“) | 2 |
 
 Marken werden auch erkannt, wenn sie mit ähnlich aussehenden Zeichen geschrieben sind
 („DoctoIib“, „Dосtо|іb“) oder durch Leerzeichen zerlegt („EL STE R“).
