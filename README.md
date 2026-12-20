@@ -19,7 +19,7 @@ Schlagwort **Phishing-Verdacht** und zeigt die Gründe als Hinweis über der Mai
 | Unsichtbare Zeichen mitten in Wörtern (mindestens 3 Wörter) | 3 |
 | Deutschsprachige Mail von ungewöhnlicher Länderdomain (.jp, .com.br …) | 2 |
 | Anrede mit der Mailadresse statt dem Namen | 2 |
-| Anfang der Mailadresse kleingeschrieben als Name („…, mario“, „Guten Abend mario,“) | 2 |
+| Anfang der Mailadresse kleingeschrieben als Name („…, mario“, „Guten Abend mario,“, „Hallo, mario“) | 2 |
 | Reply-To geht an eine andere Domain | 2 |
 | Firmenabsender, Antworten gehen aber an eine Freemail-Adresse (gmail, gmx …) | 3 |
 | Mail ist an jemand anderen adressiert, keine Mailingliste (verdeckte Kopie einer Massenmail) | 2 |
@@ -39,6 +39,9 @@ Schlagwort **Phishing-Verdacht** und zeigt die Gründe als Hinweis über der Mai
 | Logo bzw. Bilder von Wikipedia, imgur & Co. statt vom eigenen Server | 2 |
 | Werbung von einer Domain, die nur „Versanddienst“ heißt (news-service.net …), kein Firmenname | 3 |
 | dazu typische Kaltakquise („Angebote kostenlos vergleichen“) | 2 |
+| dazu ein Werbespruch als Absendername („Gratis testen“, „Rotwein-Highlights“) | 2 |
+| Absendername ist nur eine Vorgangsnummer („Ticket Nr. 82742***91375“) | 3 |
+| Mail nennt die Kontaktadresse einer anderen Firma (contact@eb.de), kommt aber von fremder Domain | 2 |
 
 Marken werden auch erkannt, wenn sie mit ähnlich aussehenden Zeichen geschrieben sind
 („DoctoIib“, „Dосtо|іb“) oder durch Leerzeichen zerlegt („EL STE R“).
@@ -47,6 +50,9 @@ Bei weitergeleiteten Mails (z. B. „Ist das echt?“ von Familie oder Kollegen)
 der Absender der ursprünglichen Mail aus dem Weiterleitungs-Kopf mit den Absender-Regeln geprüft
 (Marke im Namen, getarnte Buchstaben, ausländische Domain …); die Hinweise beginnen dann mit
 „Weitergeleitete Mail:“.
+
+Mails über private Weiterleitungsadressen (Apple „E-Mail-Adresse verbergen“, DuckDuckGo, Firefox Relay, SimpleLogin, addy.io)
+gelten als an dich adressiert.
 
 Ab 5 Punkten (einstellbar) gilt die Mail als Phishing, ab der Hälfte erscheint ein gelber Hinweis.
 

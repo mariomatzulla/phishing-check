@@ -34,7 +34,7 @@
     'vodafone': ['vodafone.de', 'vodafone.com'],
     'microsoft': ['microsoft.com', 'office.com', 'outlook.com', 'live.com', 'microsoftonline.com'],
     'outlook': ['microsoft.com', 'outlook.com', 'office.com'],
-    'apple': ['apple.com', 'icloud.com', 'itunes.com'],
+    'apple': ['apple.com', 'icloud.com', 'itunes.com', 'appleid.com'],
     'icloud': ['apple.com', 'icloud.com'],
     'netflix': ['netflix.com'],
     'ebay': ['ebay.de', 'ebay.com'],
@@ -125,14 +125,24 @@
     'sie haben gewonnen', 'rückerstattung', 'steuerrückerstattung',
     'verify your account', 'account suspended', 'unusual activity', 'confirm your identity', 'within 24 hours',
     'zahlung wurde abgelehnt', 'zahlung abgelehnt', 'schutz wurde ausgesetzt', 'schutz sofort reaktivieren', 'aktualisieren sie jetzt ihre daten',
-    'bedrohungen wurden', 'payment declined', 'payment failed', 'update your payment', 'access is ending', 'subscription has expired',
+    'bedrohungen wurden', 'sofortiges handeln', 'zeitkritisch', 'wartet auf ihre rückmeldung', 'prüfung und antwort', 'payment declined', 'payment failed', 'update your payment', 'access is ending', 'subscription has expired',
   ];
 
   /** Free image hosts: real companies do not take their own logo from Wikipedia or imgur. */
   const FOREIGN_IMAGE_HOSTS = ['wikimedia.org', 'wikipedia.org', 'imgur.com', 'ibb.co', 'postimg.cc', 'postimages.org', 'imageshack.com', 'tinypic.com', 'gyazo.com'];
 
   /** Words of sender domains that stand for "some mailing service" rather than a company ("news-service.net"). */
-  const GENERIC_DOMAIN_WORDS = ['news', 'newsletter', 'letter', 'service', 'services', 'mail', 'mails', 'mailing', 'mailer', 'info', 'infos', 'marketing', 'promo', 'promotion', 'angebot', 'angebote', 'deal', 'deals', 'versand', 'send', 'sender', 'kampagne', 'campaign', 'update', 'updates', 'notify', 'notification'];
+  const GENERIC_DOMAIN_WORDS = ['news', 'newsletter', 'letter', 'service', 'services', 'mail', 'mails', 'mailing', 'mailer', 'info', 'infos', 'marketing', 'promo', 'promotion', 'angebot', 'angebote', 'deal', 'deals', 'versand', 'send', 'sender', 'kampagne', 'campaign', 'update', 'updates', 'notify', 'notification',
+    'nachricht', 'nachrichten', 'neuigkeiten', 'aktuell', 'heute', 'tages', 'tag', 'meine', 'mein', 'dein', 'deine', 'ihre', 'des', 'der', 'die', 'das'];
+
+  /** Words of a sender name that is an advertising slogan rather than a company ("Gratis testen", "Spanische Rotwein-Highlights"). */
+  const SLOGAN_NAME_WORDS = ['highlights', 'gratis', 'testen', 'vergleich', 'angebot', 'angebote', 'tipps', 'deals', 'vorteil', 'vorteile', 'aktion', 'sparen', 'rabatt', 'gutschein', 'exklusiv', 'neuheiten', 'schnäppchen'];
+
+  /** Services that forward mail from a private alias ("Hide My Email"): the alias is the recipient's own address. */
+  const RELAY_DOMAINS = ['privaterelay.appleid.com', 'duck.com', 'mozmail.com', 'simplelogin.com', 'simplelogin.co', 'aleeas.com', 'anonaddy.me', 'addy.io'];
+
+  /** A ticket or case number as sender name: "Ticket Nr. 82742***91375", "Vorgang 123456". */
+  const TICKET_NAME = /^\s*(?:ticket|vorgang|vorgangs?nummer|fall|case|referenz|ref\.?|auftrag|kunden?nummer)\s*(?:nr\.?|nummer|no\.?|#|:)?\s*[\d*#x\-\s]{5,}$/i;
 
   /** Lead-generation phrases of cold advertising ("Angebote kostenlos vergleichen"). */
   const LEAD_PHRASES = ['kostenlos vergleichen', 'vergleichsangebote', 'unverbindliche angebote', 'angebote anfordern', 'angebote einholen', 'jetzt vergleichen'];
@@ -382,7 +392,9 @@
       .filter((local) => /^[a-z]{3,}$/.test(local) && !GENERIC_LOCAL_PARTS.includes(local));
     // as a name it follows a comma in the subject ("wartet, mario") or comes before one in the text ("Guten Abend mario,")
     const name = localParts.find((local) => new RegExp(',\\s*' + local + '\\s*[!?.]*$', 'u').test(String(mail.subject))
-      || new RegExp('(^|[^\\p{L}])' + local + '\\s*,', 'u').test(start.slice(0, 200)));
+      || new RegExp('(^|[^\\p{L}])' + local + '\\s*,', 'u').test(start.slice(0, 200))
+      // after a greeting without a comma: "Hallo, mario<br>Für Sie …" (the greeting in any case, the name only in lower case)
+      || (new RegExp(GREETING + '\\s*,?\\s+(' + local + ')(?![\\p{L}])', 'iu').exec(start.slice(0, 300)) || [])[1] === local);
     if (name) {
       findings.push({ id: 'recipient-name', score: 2, text: 'Die Mail nennt dich „' + name + '“ – den Anfang deiner Mailadresse, kleingeschrieben. Das ist typisch für automatisch erzeugten Spam.' });
     }
@@ -392,7 +404,9 @@
   function ruleMassMail(mail) {
     const findings = [];
     // since 2024 big mail providers require an unsubscribe header from everybody sending mass mail
-    if (mail.headers.from && !mail.headers['list-unsubscribe'] && MASS_MAIL_MARKERS.test(mail.text + ' ' + mail.html)) {
+    // relays like Apple's "Hide My Email" drop List-Unsubscribe but keep List-Unsubscribe-Post
+    const unsubscribe = mail.headers['list-unsubscribe'] || mail.headers['list-unsubscribe-post'];
+    if (mail.headers.from && !unsubscribe && MASS_MAIL_MARKERS.test(mail.text + ' ' + mail.html)) {
       findings.push({ id: 'mass-mail-no-unsubscribe', score: 3, text: 'Die Mail ist ein Newsletter, hat aber keine Abmelde-Kopfzeile, wie sie seriöse Versender inzwischen mitschicken müssen.' });
     }
     // "mario@example.org" <mario@example.org>: the sender knows nothing but the address, typical for bought lists
@@ -437,7 +451,7 @@
       return [];
     }
     const own = delivered.map(lower);
-    if (recipients.some((address) => own.includes(lower(address)))) {
+    if (recipients.some((address) => own.includes(lower(address)) || RELAY_DOMAINS.includes(domainOf(lower(address))))) {
       return [];
     }
     return [{ id: 'other-recipient', score: 2, text: 'Die Mail ist an ' + recipients[0] + ' adressiert, nicht an dich – du hast nur eine verdeckte Kopie einer Massenmail bekommen.' }];
@@ -602,12 +616,45 @@
       return [];
     }
     const findings = [{ id: 'generic-sender-domain', score: 3, text: 'Die Werbung kommt von ' + base + ' – das ist ein allgemeiner Versanddienst, kein Firmenname. So verschicken Adresshändler Werbung im Auftrag anderer.' }];
+    const nameWords = lower(mail.from.name).split(/[^\p{L}]+/u);
+    if (nameWords.some((word) => SLOGAN_NAME_WORDS.includes(word) || SLOGAN_NAME_WORDS.some((slogan) => word.endsWith(slogan) && word.length > slogan.length + 3))) {
+      findings.push({ id: 'slogan-sender-name', score: 2, text: 'Als Absender steht der Werbespruch „' + mail.from.name + '“ statt eines Firmennamens.' });
+    }
     const text = lower(mail.subject + ' ' + visibleText(mail));
     const lead = LEAD_PHRASES.filter((phrase) => text.includes(phrase));
     if (lead.length) {
       findings.push({ id: 'lead-advertising', score: 2, text: 'Typische Kaltakquise: „' + lead.slice(0, 2).join('“, „') + '“.' });
     }
     return findings;
+  }
+
+  /** A ticket or case number as sender name instead of a person or company: "Ticket Nr. 82742***91375". */
+  function ruleTicketSenderName(mail) {
+    if (!TICKET_NAME.test(String(mail.from.name))) {
+      return [];
+    }
+    return [{ id: 'ticket-sender-name', score: 3, text: 'Als Absender steht nur eine Vorgangsnummer („' + mail.from.name + '“) – echte Firmen nennen ihren Namen.' }];
+  }
+
+  /**
+   * The mail names another company's address as contact ("Schreiben Sie uns an contact@eb.de"), but comes from
+   * an unrelated domain (hyanusconsulting.com): somebody poses as that company.
+   */
+  function ruleContactOtherDomain(mail) {
+    const sender = baseDomain(domainOf(mail.from.address));
+    if (!sender || belongsTo(sender, FREEMAIL)) {
+      return [];
+    }
+    const contacts = [...String(mail.html).matchAll(/href\s*=\s*["']mailto:([^"'?]+)/gi)].map((match) => lower(match[1].trim()))
+      .filter((address) => address.includes('@'));
+    if (contacts.length === 0 || contacts.some((address) => baseDomain(domainOf(address)) === sender)) {
+      return [];
+    }
+    const other = contacts.find((address) => !belongsTo(domainOf(address), FREEMAIL));
+    if (!other) {
+      return [];
+    }
+    return [{ id: 'contact-other-domain', score: 2, text: 'Als Kontakt nennt die Mail ' + other + ', sie kommt aber von ' + sender + '.' }];
   }
 
   function rulePressure(mail) {
@@ -619,7 +666,7 @@
     return [{ id: 'pressure', score: Math.min(found.length, 3), text: 'Die Mail baut Druck auf („' + found.slice(0, 3).join('“, „') + '“).' }];
   }
 
-  const RULES = [ruleAuthentication, ruleDisplayNameAddress, ruleBrand, ruleMixedScript, ruleReplyTo, ruleOtherRecipient, ruleNoRecipient, ruleHiddenCharacters, ruleForwarded, rulePunycode, ruleForeignDomain, ruleRecipient, ruleMassMail, ruleLinks, ruleAttachments, ruleForeignImages, ruleGenericSenderDomain, rulePressure, ruleSpamWords];
+  const RULES = [ruleAuthentication, ruleDisplayNameAddress, ruleBrand, ruleMixedScript, ruleReplyTo, ruleOtherRecipient, ruleNoRecipient, ruleHiddenCharacters, ruleForwarded, rulePunycode, ruleForeignDomain, ruleRecipient, ruleMassMail, ruleLinks, ruleAttachments, ruleForeignImages, ruleGenericSenderDomain, ruleTicketSenderName, ruleContactOtherDomain, rulePressure, ruleSpamWords];
 
   /**
    * @param {object} mail { from, replyTo, to, subject, headers, html, text, attachments }

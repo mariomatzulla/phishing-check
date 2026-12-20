@@ -333,9 +333,53 @@ test('cold advertising from a generic mailing domain', () => {
     html: '<p>Hallo,</p><p>Kostenlose Vergleichsangebote für Tankkarten.</p>',
   };
   const result = rules.analyze(advertising);
-  assert.deepEqual(ids(result), ['generic-sender-domain', 'lead-advertising']);
+  assert.deepEqual(ids(result), ['generic-sender-domain', 'slogan-sender-name', 'lead-advertising']);
   assert.equal(result.level, 'phishing');
   // a company newsletter from its own domain is fine, as is a single mail from a generic domain
   assert.deepEqual(ids(rules.analyze(Object.assign({}, advertising, { from: 'Tankstelle Meier <news@tankstelle-meier.example>' }))), []);
   assert.deepEqual(ids(rules.analyze({ from: 'Hans <hans@mail-service.example>', html: '<p>Hallo Mario, bis morgen!</p>' })), []);
+});
+
+test('advertising slogan as sender name of a generic mailing domain', () => {
+  const wine = {
+    from: '"Spanische Rotwein-Highlights" <news@news-des-tages.example>',
+    subject: 'Gran Reserva: Jetzt 52 % günstiger',
+    headers: { 'list-unsubscribe': ['<https://link.news-des-tages.example/unsubscribe>'] },
+    html: '<p>6 Flaschen versandkostenfrei</p>',
+  };
+  assert.deepEqual(ids(rules.analyze(wine)), ['generic-sender-domain', 'slogan-sender-name']);
+  assert.equal(rules.analyze(wine).level, 'phishing');
+  assert.deepEqual(ids(rules.analyze(Object.assign({}, wine, { from: '"Gratis testen" <news@meine-nachricht.example>' }))), ['generic-sender-domain', 'slogan-sender-name']);
+  // a slogan from the company's own domain is fine
+  assert.deepEqual(ids(rules.analyze(Object.assign({}, wine, { from: '"Weinhaus Highlights" <news@weinhaus-meier.example>' }))), []);
+});
+
+test('ticket number as sender name, contact of another company, lower-case name after the greeting', () => {
+  const ticket = {
+    from: 'Ticket Nr. 82742***91375 <news@hyanusconsulting.example>',
+    to: 'mario@example.org',
+    subject: 'Zeitkritisch: Bitte bestätigen Sie die Mitteilung',
+    html: '<p>Hallo, mario<br>für Sie ist eine neue Mitteilung eingegangen.</p><p>Schreiben Sie uns an <a href="mailto:contact@eb.example">contact@eb.example</a>.</p>',
+  };
+  const result = rules.analyze(ticket);
+  assert.deepEqual(ids(result), ['recipient-name', 'ticket-sender-name', 'contact-other-domain', 'pressure']);
+  assert.equal(result.level, 'phishing');
+  // "Hallo Mario" with a capital letter and a contact address of the sender's own company are fine
+  const genuine = Object.assign({}, ticket, {
+    from: 'Kundenservice <service@shop.example>',
+    subject: 'Ihre Bestellung',
+    html: '<p>Hallo Mario,</p><p>Fragen? <a href="mailto:hilfe@shop.example">hilfe@shop.example</a></p>',
+  });
+  assert.deepEqual(ids(rules.analyze(genuine)), []);
+});
+
+test('mail through a private relay (Hide My Email)', () => {
+  const relayed = {
+    from: 'Claude Team <no-reply_at_email_claude_com_abc@privaterelay.appleid.com>',
+    to: 'abc@privaterelay.appleid.com',
+    subject: 'Welcome to Claude',
+    headers: { 'x-original-to': ['mario@example.org'], 'list-unsubscribe-post': ['List-Unsubscribe=One-Click'] },
+    html: '<p>Welcome!</p><p><a href="https://example.com/unsubscribe">Unsubscribe</a></p>',
+  };
+  assert.deepEqual(ids(rules.analyze(relayed)), []);
 });
